@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#020204"><link rel="manifest" href="manifest.json">
+<title>Dark</title>
+<style>
+:root{--bg:#020204;--fg:#d6ddff;--ac:#8aa8ff;--card:#0a0b14;--ln:#1a1d33}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%}
+button,input,textarea{font:inherit;color:inherit}
+.top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;z-index:5}
+.top b{letter-spacing:6px;font-weight:300}
+.ib{background:none;border:1px solid var(--ln);border-radius:50%;width:42px;height:42px;font-size:18px}
+#st{position:fixed;left:0;right:0;top:63%;text-align:center;font-size:13px;opacity:.7;letter-spacing:1px}
+#msgs{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);top:70px;padding:8px 14px;overflow-y:auto;background:rgba(2,2,4,.9);display:none;z-index:4}
+#msgs.on{display:block}
+.m{max-width:85%;margin:8px 0;padding:9px 12px;border-radius:14px;white-space:pre-wrap;font-size:15px;line-height:1.4;border:1px solid var(--ln)}
+.m.u{margin-left:auto;background:#10142b}.m.a{background:var(--card)}
+.m a{color:var(--ac);display:block;margin-top:6px}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;padding:8px 10px calc(env(safe-area-inset-bottom,0px) + 8px);z-index:6;background:linear-gradient(transparent,var(--bg) 40%)}
+#in{flex:1;min-width:0;background:var(--card);border:1px solid var(--ln);border-radius:22px;padding:11px 15px;outline:none}
+#mic.on{background:var(--ac);color:#000;box-shadow:0 0 18px var(--ac)}
+#att{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);font-size:12px;z-index:6;opacity:.8}
+#set{position:fixed;inset:0;background:var(--bg);z-index:9;display:none;overflow-y:auto;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 40px}
+#set.on{display:block}
+#set label{display:block;margin:14px 0 4px;font-size:13px;opacity:.7}
+#set input[type=text],#set input[type=password],#set textarea{width:100%;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:10px}
+#set textarea{min-height:90px}
+.pb{background:var(--ac);color:#000;border:0;border-radius:10px;padding:11px 16px;margin:8px 8px 0 0}
+.pb.g{background:none;color:var(--fg);border:1px solid var(--ln)}
+#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#161a33;padding:8px 14px;border-radius:12px;font-size:13px;z-index:20;display:none}
+</style></head><body>
+<canvas id="c"></canvas>
+<div class="top"><button class="ib" id="bset">⚙</button><b>DARK</b><button class="ib" id="bchat">💬</button></div>
+<div id="st">Hazır</div>
+<div id="msgs"></div><div id="att"></div>
+<div class="bar">
+<button class="ib" id="bat">📎</button>
+<input id="in" placeholder="Dark'a yaz…" autocomplete="off">
+<button class="ib" id="mic">🎤</button>
+<button class="ib" id="snd">➤</button>
+</div>
+<input type="file" id="fi" multiple hidden accept="image/*,.txt,.md,.csv,.json,.py,.html,.js,.xml">
+<input type="file" id="sk" hidden accept=".md,.txt">
+<div id="set">
+<h3 style="font-weight:300;letter-spacing:4px">AYARLAR</h3>
+<label>OpenRouter API anahtarı (bir kez girilir, cihazda saklanır)</label><input type="password" id="s_key" placeholder="sk-or-...">
+<label>Model</label><input type="text" id="s_model">
+<label>Özel sistem promptu</label><textarea id="s_sys" placeholder="Örn: Samimi konuş, bana Efendim de."></textarea>
+<label>Skill (yetenek) metni</label><textarea id="s_skill" style="min-height:160px"></textarea>
+<button class="pb g" id="skb">Skill dosyası yükle (.md)</button>
+<label>Işık AÇ webhook URL (Home Assistant / IFTTT / Tuya). Boşsa telefon fenerini kullanır.</label><input type="text" id="s_lon">
+<label>Işık KAPAT webhook URL</label><input type="text" id="s_loff">
+<label>Özel komutlar (her satır: tetikleyici =&gt; yanıt veya http://url)</label><textarea id="s_cmds" placeholder="film modu => https://ha.local/api/webhook/film&#10;iyi geceler => İyi geceler, tatlı rüyalar."></textarea>
+<label><input type="checkbox" id="s_tts"> Sesli yanıt (TTS)</label>
+<button class="pb" id="ssave">Kaydet</button><button class="pb g" id="sclr">Sohbeti sil</button><button class="pb g" id="sx">Kapat</button>
+</div><div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s),LS=localStorage;
+const API='https://openrouter.ai/api/v1/chat/completions';
+const DEF_SKILL=`SKILL: DOSYA ÜRETME
+Kullanıcı bir dosya (metin, kod, csv, json, html, md, txt) istediğinde dosyayı şu biçimde ver, başka biçim kullanma:
+[[FILE:dosyaadi.uzanti]]
+dosya içeriği
+[[/FILE]]
+Dosyanın dışında 1-2 cümlelik kısa açıklama yaz. Sadece metin tabanlı dosya üretebilirsin.
+
+SKILL: CİHAZ KONTROLÜ
+Kullanıcı ışığı/feneri açmak ya da kapatmak isterse yanıtına [[LIGHT:on]] veya [[LIGHT:off]] ekle.
+Saat ve pil bilgisini aşağıdaki "CİHAZ DURUMU" bölümünden oku.`;
+const cfg=()=>({key:LS.dk_key||'',model:LS.dk_model||'openrouter/free',sys:LS.dk_sys||'',skill:LS.dk_skill??DEF_SKILL,cmds:LS.dk_cmds||'',lon:LS.dk_lon||'',loff:LS.dk_loff||'',tts:LS.dk_tts!=='0'});
+let hist=[];try{hist=JSON.parse(LS.dk_hist||'[]')}catch(e){}
+let att=[],busy=false,voice=false,listening=false,speaking=false,rec,tr;
+navigator.storage?.persist?.();
+/* ---------- Parçacık küresi ---------- */
+const cv=$('#c'),g=cv.getContext('2d'),D=devicePixelRatio||1;let W,H;
+function rs(){W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;g.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',rs);rs();
+const N=900,P=[];for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.399963;P.push({x:Math.cos(a)*r,y,z:Math.sin(a)*r,s:Math.random()*6.28})}
+let lv=0,tg=0,t=0;
+function draw(){t+=.016;tg*=.9;
+ if(speaking)tg=Math.max(tg,.12+.25*Math.abs(Math.sin(t*9)*Math.sin(t*3.3)));
+ lv+=(tg-lv)*.25;
+ g.clearRect(0,0,W,H);
+ const R=Math.min(W,H)*.3,cx=W/2,cy=H*.4,ca=Math.cos(t*.35),sa=Math.sin(t*.35),br=listening?.05*Math.sin(t*3):.015*Math.sin(t);
+ for(const p of P){
+  const k=1+br+lv*.8*Math.sin(t*14+p.s*4);
+  const x=p.x*ca-p.z*sa,z=p.x*sa+p.z*ca,sc=2/(2.2-z);
+  const px=cx+x*k*R*sc,py=cy+p.y*k*R*sc,sz=(1+z)*.8+.7+lv*1.6;
+  g.fillStyle=`rgba(${140+lv*100|0},${170+lv*60|0},255,${.2+.6*(z+1)/2})`;
+  g.fillRect(px,py,sz,sz)}
+ requestAnimationFrame(draw)}
+draw();
+/* ---------- Yardımcılar ---------- */
+const st=s=>$('#st').textContent=s;
+function toast(s){const e=$('#toast');e.textContent=s;e.style.display='block';setTimeout(()=>e.style.display='none',2500)}
+function addMsg(r,txt,files=[]){const d=document.createElement('div');d.className='m '+r;d.textContent=txt;
+ for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([f.b],{type:'text/plain'}));a.download=f.n;a.textContent='⬇ '+f.n;d.appendChild(a)}
+ const m=$('#msgs');m.appendChild(d);m.scrollTop=m.scrollHeight}
+function saveHist(){LS.dk_hist=JSON.stringify(hist.slice(-30).map(h=>({role:h.role,content:typeof h.content=='string'?h.content:h.content[0].text})))}
+/* ---------- Konuşma (TTS) ---------- */
+function speak(txt){
+ if(!cfg().tts||!window.speechSynthesis){if(voice)listen();return}
+ speechSynthesis.cancel();
+ const parts=txt.replace(/[*_#`>]/g,'').match(/[^.!?\n]+[.!?]?/g)||[];
+ const v=speechSynthesis.getVoices().find(v=>v.lang?.startsWith('tr'));
+ parts.forEach((p,i)=>{if(!p.trim())return;const u=new SpeechSynthesisUtterance(p);u.lang='tr-TR';if(v)u.voice=v;
+  u.onstart=()=>{speaking=true;st('Konuşuyor…')};
+  u.onboundary=()=>{tg=Math.min(1,.5+Math.random()*.5)};
+  if(i==parts.length-1)u.onend=u.onerror=()=>{speaking=false;st('Hazır');if(voice)setTimeout(listen,300)};
+  speechSynthesis.speak(u)})}
+/* ---------- Dinleme (STT) ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function listen(){
+ if(!SR){toast('Bu tarayıcı ses tanımayı desteklemiyor');voice=false;$('#mic').classList.remove('on');return}
+ if(listening||busy||speaking)return;
+ rec=new SR();rec.lang='tr-TR';rec.interimResults=true;let got=false;
+ rec.onstart=()=>{listening=true;st('Dinliyorum…')};
+ rec.onresult=e=>{tg=Math.max(tg,.2+Math.random()*.25);const r=e.results[e.results.length-1];
+  $('#in').value=r[0].transcript;if(r.isFinal){got=true;const q=r[0].transcript;$('#in').value='';send(q)}};
+ rec.onerror=e=>{if(e.error=='not-allowed'||e.error=='service-not-allowed'){voice=false;$('#mic').classList.remove('on');toast('Mikrofon izni gerekli')}};
+ rec.onend=()=>{listening=false;if(!busy&&!speaking)st('Hazır');if(voice&&!got&&!busy&&!speaking)setTimeout(listen,400)};
+ try{rec.start()}catch(e){}}
+$('#mic').onclick=()=>{voice=!voice;$('#mic').classList.toggle('on',voice);
+ if(voice)listen();else{rec?.abort();speechSynthesis.cancel();speaking=false;st('Hazır')}};
+/* ---------- Cihaz kontrolleri ---------- */
+async function torch(on){try{
+ if(on){const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});tr=s.getVideoTracks()[0];await tr.applyConstraints({advanced:[{torch:true}]})}
+ else if(tr){tr.stop();tr=null}}catch(e){toast('Fener açılamadı')}}
+async function light(on){const c=cfg(),u=on?c.lon:c.loff;
+ if(u)try{await fetch(u,{mode:'no-cors'})}catch(e){toast('Webhook hatası')}else await torch(on)}
+async function batt(){try{const b=await navigator.getBattery();return `%${Math.round(b.level*100)} ${b.charging?'(şarjda)':'(şarjda değil)'}`}catch(e){return 'bilinmiyor'}}
+function say(t){addMsg('a',t);speak(t)}
+async function local(text){
+ const l=text.toLocaleLowerCase('tr');
+ for(const line of cfg().cmds.split('\n')){const [k,...v]=line.split('=>');const a=v.join('=>').trim();
+  if(k.trim()&&a&&l.includes(k.trim().toLocaleLowerCase('tr'))){
+   if(/^https?:/.test(a)){try{await fetch(a,{mode:'no-cors'});say('Tamamdır.')}catch(e){say('Komut çalışmadı.')}}else say(a);return true}}
+ if(/saat kaç|saati söyle/.test(l)){say('Saat '+new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}));return true}
+ if(/pil|şarj/.test(l)&&/(kaç|durum|yüzde|ne kadar)/.test(l)){say('Pil seviyesi '+await batt());return true}
+ if(/(ışı[kğ]|lamba|fener)/.test(l)&&/(aç|yak|kapat|söndür)/.test(l)){const off=/kapat|söndür/.test(l);await light(!off);say(off?'Işık kapatıldı.':'Işık açıldı.');return true}
+ return false}
+/* ---------- Dosya ekleme ---------- */
+$('#bat').onclick=()=>$('#fi').click();
+function renderAtt(){$('#att').textContent=att.length?'📎 '+att.map(a=>a.name).join(', '):''}
+$('#fi').onchange=async e=>{for(const f of e.target.files){
+ if(f.type.startsWith('image/')){const im=new Image();im.src=URL.createObjectURL(f);await im.decode();
+  const s=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);att.push({name:f.name,img:true,data:c.toDataURL('image/jpeg',.8)})}
+ else att.push({name:f.name,data:(await f.text()).slice(0,60000)})}
+ e.target.value='';renderAtt()};
+/* ---------- Sohbet ---------- */
+async function sysPrompt(c){
+ return `Sen Dark adlı, Türkçe konuşan bir yapay zeka asistanısın. Kısa, net ve doğal cevap ver. Cevapların sesli okunacağı için markdown, emoji ve uzun listeler kullanma.\n\n${c.sys}\n\n${c.skill}\n\nCİHAZ DURUMU: ${new Date().toLocaleString('tr-TR')} | Pil: ${await batt()}`}
+async function send(text){
+ text=(text||'').trim();if((!text&&!att.length)||busy)return;
+ const files=att.splice(0);renderAtt();$('#msgs').classList.add('on');
+ addMsg('u',(text||'')+(files.length?'\n📎 '+files.map(f=>f.name).join(', '):''));
+ if(!files.length&&await local(text))return;
+ busy=true;st('Düşünüyor…');tg=.3;
+ try{const c=cfg();if(!c.key){$('#set').classList.add('on');throw Error('Önce API anahtarını girin')}
+  let content=text;
+  if(files.length){content=[{type:'text',text:text||'Bu dosyaları incele.'}];
+   for(const f of files){if(f.img)content.push({type:'image_url',image_url:{url:f.data}});else content[0].text+=`\n\n[Dosya: ${f.name}]\n${f.data}`}}
+  hist.push({role:'user',content});
+  const r=await fetch(API,{method:'POST',headers:{'Authorization':'Bearer '+c.key,'Content-Type':'application/json','X-Title':'Dark'},
+   body:JSON.stringify({model:c.model,messages:[{role:'system',content:await sysPrompt(c)},...hist.slice(-20)]})});
+  const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Hata '+r.status);
+  let a=j.choices?.[0]?.message?.content||'(boş yanıt)';
+  hist.push({role:'assistant',content:a});saveHist();
+  const out=[];a=a.replace(/\[\[FILE:([^\]]+)\]\]([\s\S]*?)\[\[\/FILE\]\]/g,(m,n,b)=>{out.push({n:n.trim(),b:b.replace(/^\n|\n$/g,'')});return''});
+  for(const m of a.matchAll(/\[\[(?:LIGHT|TORCH):(on|off)\]\]/gi))await light(m[1].toLowerCase()=='on');
+  a=a.replace(/\[\[(?:LIGHT|TORCH):(on|off)\]\]/gi,'').trim();
+  busy=false;addMsg('a',a||'Dosya hazır.',out);speak(a||'Dosya hazır.');
+ }catch(e){busy=false;hist.pop();addMsg('a','⚠ '+e.message);st('Hazır');if(voice)setTimeout(listen,800)}}
+$('#snd').onclick=()=>{const v=$('#in').value;$('#in').value='';send(v)};
+$('#in').onkeydown=e=>{if(e.key=='Enter')$('#snd').click()};
+$('#bchat').onclick=()=>$('#msgs').classList.toggle('on');
+/* ---------- Ayarlar ---------- */
+function loadSet(){const c=cfg();$('#s_key').value=c.key;$('#s_model').value=c.model;$('#s_sys').value=c.sys;$('#s_skill').value=c.skill;
+ $('#s_lon').value=c.lon;$('#s_loff').value=c.loff;$('#s_cmds').value=c.cmds;$('#s_tts').checked=c.tts}
+$('#bset').onclick=()=>{loadSet();$('#set').classList.add('on')};
+$('#sx').onclick=()=>$('#set').classList.remove('on');
+$('#ssave').onclick=()=>{LS.dk_key=$('#s_key').value.trim();LS.dk_model=$('#s_model').value.trim()||'openrouter/free';LS.dk_sys=$('#s_sys').value;
+ LS.dk_skill=$('#s_skill').value;LS.dk_lon=$('#s_lon').value.trim();LS.dk_loff=$('#s_loff').value.trim();LS.dk_cmds=$('#s_cmds').value;
+ LS.dk_tts=$('#s_tts').checked?'1':'0';$('#set').classList.remove('on');toast('Kaydedildi')};
+$('#sclr').onclick=()=>{hist=[];LS.dk_hist='[]';$('#msgs').innerHTML='';toast('Sohbet silindi')};
+$('#skb').onclick=()=>$('#sk').click();
+$('#sk').onchange=async e=>{const f=e.target.files[0];if(f){$('#s_skill').value+='\n\n'+await f.text();toast('Skill eklendi, Kaydet\'e bas')}};
+speechSynthesis?.getVoices();
+if(!cfg().key){loadSet();$('#set').classList.add('on')}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
